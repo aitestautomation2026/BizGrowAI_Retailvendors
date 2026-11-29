@@ -1,0 +1,1069 @@
+{
+  "name": "Marketing and Budget Intelligence_R_v2",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        368
+      ],
+      "id": "4e50b02b-e85b-4280-9aeb-d2e9e3279d60",
+      "name": "When clicking ‘Execute workflow’"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Analyze this campaign and recommend whether to increase, maintain, or reduce spending.\n\nCampaign: {{ $json.campaign_name }}\nChannel: {{ $json.channel }}\nSpend: ₹{{ $json.spend_amount }}\nRevenue: ₹{{ $json.revenue }}\nROAS: {{ $json.roas }}\nCAC: {{ $json.cac }}\nRepeat Rate: {{ $json.repeat_rate_pct }}%\n\nReturn exactly:\nChannel: [channel]\nPerformance: [Good/Average/Poor]\nRecommendation: [specific action]\nReason: [one short sentence]\n\nUse the actual data. Do not use placeholders.",
+        "batching": {
+          "batchSize": 1,
+          "delayBetweenBatches": 8000
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [
+        1616,
+        512
+      ],
+      "id": "f413e49f-1537-44ba-8b39-f5d527f68a85",
+      "name": "Basic LLM Chain",
+      "retryOnFail": true
+    },
+    {
+      "parameters": {
+        "model": "openai/gpt-oss-20b",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGroq",
+      "typeVersion": 1,
+      "position": [
+        1632,
+        768
+      ],
+      "id": "fb48304c-cc3d-4e45-bce0-7c7e8f95182f",
+      "name": "Groq Chat Model",
+      "credentials": {
+        "groqApi": {
+          "id": "Hbt9nPs6mHWIA9RW",
+          "name": "Groq account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        1024,
+        496
+      ],
+      "id": "532d8d5a-e185-4bed-97c2-d7afef821096",
+      "name": "Loop Over Items",
+      "executeOnce": false
+    },
+    {
+      "parameters": {
+        "amount": 60
+      },
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        1376,
+        512
+      ],
+      "id": "6c927058-9617-42fc-a3bd-15fad2629476",
+      "name": "Wait",
+      "webhookId": "cd8be25f-d7c2-416b-8c0e-c4440285cc9e"
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\n\nreturn items.map(item => {\n  const row = item.json;\n\n  const competitorPrice = Number(row.price_point);\n  const ourPrice = Number(row.our_price);\n  const engagement = Number(row.social_engagement) || 0;\n\n  // Calculate price gap percentage\n  const priceGapPct =\n    Number.isFinite(competitorPrice) &&\n    Number.isFinite(ourPrice) &&\n    ourPrice > 0\n      ? Number(\n          (((ourPrice - competitorPrice) / ourPrice) * 100).toFixed(2)\n        )\n      : null;\n\n  // Initial demo rules for competitor threat\n  let threat = \"Low\";\n\n  if (priceGapPct !== null) {\n    if (priceGapPct >= 10 && engagement >= 8000) {\n      threat = \"High\";\n    } else if (priceGapPct >= 5 || engagement >= 10000) {\n      threat = \"Medium\";\n    }\n  }\n\n  return {\n    json: {\n      ...row,\n      price_gap_pct: priceGapPct,\n      competitor_threat: threat\n    }\n  };\n});"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        368,
+        16
+      ],
+      "id": "f50964ce-bf5b-47f4-bf82-2d5cda8ce0f2",
+      "name": "Calculate Competitor Metrics"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "https://docs.google.com/spreadsheets/d/1adijNDuViaP9Py6hQBKG3DbXJLV_3T638bYK2OMwXmc/edit?usp=drive_link",
+          "mode": "url"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "1424358520",
+          "mode": "id"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1312,
+        128
+      ],
+      "id": "64174f9b-70bd-4672-8083-03c82322c3ec",
+      "name": "Get Campaigns for Reallocation",
+      "executeOnce": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "zx5yNIogI57SZRg6",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst campaigns = $input.all().map(item => item.json);\n\nconst monthlyGroups = {};\n\n// Step 1: Group campaigns by month\nfor (const row of campaigns) {\n  const month = row.month;\n\n  if (!month) continue;\n\n  if (!monthlyGroups[month]) {\n    monthlyGroups[month] = [];\n  }\n\n  monthlyGroups[month].push(row);\n}\n\n// Step 2: Generate one recommendation per month\nconst results = Object.entries(monthlyGroups)\n  .sort(([monthA], [monthB]) => monthA.localeCompare(monthB))\n  .map(([month, monthCampaigns]) => {\n\n    const budget = 30000;\n\n    const totalSpend = monthCampaigns.reduce(\n      (sum, row) => sum + (Number(row.spend_amount) || 0),\n      0\n    );\n\n    // Step 3: Select campaigns with valid spend and ROAS\n    const eligibleCampaigns = monthCampaigns.filter(row =>\n      Number(row.spend_amount) > 0 &&\n      row.roas !== \"\" &&\n      row.roas !== null &&\n      row.roas !== undefined &&\n      Number.isFinite(Number(row.roas))\n    );\n\n    // Step 4: Rank campaigns from highest to lowest ROAS\n    const rankedCampaigns = [...eligibleCampaigns].sort(\n      (a, b) => Number(b.roas) - Number(a.roas)\n    );\n\n    const bestCampaign = rankedCampaigns[0] || null;\n\n    // Find the weakest campaign in a different channel\n    const weakestCampaign = bestCampaign\n      ? [...rankedCampaigns]\n          .reverse()\n          .find(row => row.channel !== bestCampaign.channel) || null\n      : null;\n\n    let amountMoved = 0;\n    let expectedRepeatLift = 0;\n    let reason = \"\";\n\n    // Step 5: Check whether a recommendation is possible\n    if (!bestCampaign || !weakestCampaign) {\n\n      reason =\n        `Month: ${month}. Unable to identify two eligible campaigns ` +\n        `in different channels. No reallocation recommended.`;\n\n    } else if (\n      Number(bestCampaign.roas) <= Number(weakestCampaign.roas)\n    ) {\n\n      reason =\n        `Month: ${month}. The available data does not establish a ` +\n        `stronger destination campaign. No reallocation recommended.`;\n\n    } else {\n\n      // Step 6: Recommend moving 20% of the weaker campaign's spend\n      // This is a demo planning assumption, not a guaranteed result.\n      amountMoved = Math.round(\n        Math.min(\n          Number(weakestCampaign.spend_amount) * 0.20,\n          Math.max(0, Number(weakestCampaign.spend_amount))\n        ) * 100\n      ) / 100;\n\n      // Step 7: Estimate additional repeat orders\n      const targetOrders = Number(bestCampaign.orders) || 0;\n\n      const targetRepeatOrders =\n        Number(bestCampaign.repeat_orders) || 0;\n\n      const targetSpend =\n        Number(bestCampaign.spend_amount) || 0;\n\n      // Use recorded CAC or calculate it if unavailable\n      const recordedCAC = Number(bestCampaign.cac) || 0;\n\n      const targetCAC = recordedCAC > 0\n        ? recordedCAC\n        : (targetOrders > 0 ? targetSpend / targetOrders : 0);\n\n      // Historical repeat-purchase rate\n      const repeatRate = targetOrders > 0\n        ? targetRepeatOrders / targetOrders\n        : 0;\n\n      // Estimate additional orders from transferred budget\n      const expectedExtraOrders = targetCAC > 0\n        ? amountMoved / targetCAC\n        : 0;\n\n      // Estimate potential repeat orders\n      expectedRepeatLift = Number(\n        (expectedExtraOrders * repeatRate).toFixed(2)\n      );\n\n      // Step 8: Explain the recommendation\n      reason =\n        `Month: ${month}. ${weakestCampaign.campaign_name} ` +\n        `(${weakestCampaign.channel}, ROAS ${Number(weakestCampaign.roas)}) ` +\n        `has lower ROAS than ${bestCampaign.campaign_name} ` +\n        `(${bestCampaign.channel}, ROAS ${Number(bestCampaign.roas)}). ` +\n        `Consider testing a transfer of ₹${amountMoved} toward ` +\n        `${bestCampaign.campaign_name}. ` +\n        `Estimated additional repeat orders: ${expectedRepeatLift}. ` +\n        `Monthly spend: ₹${totalSpend}; budget reference: ₹${budget}. ` +\n        `This is a planning estimate, not a guaranteed result. ` +\n        `Validate capacity and results before making changes.`;\n    }\n\n    // Step 9: Return fields for the Reallocations Google Sheet\n    return {\n      json: {\n        realloc_id: `R${month.replace(\"-\", \"\")}`,\n        spend_id: weakestCampaign?.spend_id || \"\",\n        to_spend_id: bestCampaign?.spend_id || \"\",\n        from_channel: weakestCampaign?.channel || \"\",\n        to_channel: bestCampaign?.channel || \"\",\n        amount_moved: amountMoved,\n        expected_repeat_lift: expectedRepeatLift,\n        reason\n      }\n    };\n  });\n\nreturn results;\n\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1552,
+        128
+      ],
+      "id": "e35219ad-64f1-4f7d-ae2c-c7f78c7d4663",
+      "name": "Generate Reallocation Recommendations"
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst items = $input.all();\n\nreturn items.map(item => {\n  const row = item.json;\n\n  const spend = Number(row.spend_amount) || 0;\n  const orders = Number(row.orders) || 0;\n  const repeatOrders = Number(row.repeat_orders) || 0;\n  const revenue = Number(row.revenue) || 0;\n  const impressions = Number(row.impressions) || 0;\n  const clicks = Number(row.clicks) || 0;\n  const engagement = Number(row.engagement_count) || 0;\n\n  return {\n    json: {\n      ...row,\n\n      cac: orders > 0\n        ? Number((spend / orders).toFixed(2))\n        : null,\n\n      roas: spend > 0\n        ? Number((revenue / spend).toFixed(2))\n        : null,\n\n      repeat_rate_pct: orders > 0\n        ? Number((repeatOrders / orders * 100).toFixed(2))\n        : null,\n\n      engagement_to_sale_ratio: engagement > 0\n        ? Number((orders / engagement).toFixed(4))\n        : null,\n\n      ctr_pct: impressions > 0\n        ? Number((clicks / impressions * 100).toFixed(2))\n        : null,\n      budget_status: spend <= (Number(row.cash_available) || 0) ? \"Healthy\" : \"Critical\",\naffordable: spend <= (Number(row.cash_available) || 0) ? \"Yes\" : \"No\"\n    }\n  };\n});\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        608,
+        384
+      ],
+      "id": "f4d41842-8074-4913-8dca-df141910c6b8",
+      "name": "Calculate Campaign Metrics"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "https://docs.google.com/spreadsheets/d/1adijNDuViaP9Py6hQBKG3DbXJLV_3T638bYK2OMwXmc/edit?usp=drive_link",
+          "mode": "url"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "1424358520",
+          "mode": "id"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        368,
+        384
+      ],
+      "id": "1c1980eb-9ecb-465b-8b7b-0e774fc42938",
+      "name": "Get Campaign rows",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "zx5yNIogI57SZRg6",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "https://docs.google.com/spreadsheets/d/1adijNDuViaP9Py6hQBKG3DbXJLV_3T638bYK2OMwXmc/edit?usp=drive_link",
+          "mode": "url"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "1424358520",
+          "mode": "id"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "spend_id": "={{ $('Calculate Campaign Metrics').item.json.spend_id }}",
+            "cac": "={{ $('Calculate Campaign Metrics').item.json.cac }}",
+            "roas": "={{ $('Calculate Campaign Metrics').item.json.roas }}",
+            "repeat_rate_pct": "={{ $('Calculate Campaign Metrics').item.json.repeat_rate_pct }}",
+            "engagement_to_sale_ratio": "={{ $('Calculate Campaign Metrics').item.json.engagement_to_sale_ratio }}",
+            "ctr_pct": "={{ $('Calculate Campaign Metrics').item.json.ctr_pct }}",
+            "channel_verdict": "={{ $json.text }}",
+            "budget_status": "={{ $('Calculate Campaign Metrics').item.json.budget_status }}",
+            "affordable": "={{ $('Calculate Campaign Metrics').item.json.affordable }}"
+          },
+          "matchingColumns": [
+            "spend_id"
+          ],
+          "schema": [
+            {
+              "id": "spend_id",
+              "displayName": "spend_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "channel",
+              "displayName": "channel",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "campaign_name",
+              "displayName": "campaign_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "spend_amount",
+              "displayName": "spend_amount",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "impressions",
+              "displayName": "impressions",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "engagement_count",
+              "displayName": "engagement_count",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "clicks",
+              "displayName": "clicks",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "orders",
+              "displayName": "orders",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "repeat_orders",
+              "displayName": "repeat_orders",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "revenue",
+              "displayName": "revenue",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "cash_available",
+              "displayName": "cash_available",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "month",
+              "displayName": "month",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "cac",
+              "displayName": "cac",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "roas",
+              "displayName": "roas",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "repeat_rate_pct",
+              "displayName": "repeat_rate_pct",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "engagement_to_sale_ratio",
+              "displayName": "engagement_to_sale_ratio",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "ctr_pct",
+              "displayName": "ctr_pct",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "channel_verdict",
+              "displayName": "channel_verdict",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "budget_status",
+              "displayName": "budget_status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "affordable",
+              "displayName": "affordable",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "row_number",
+              "displayName": "row_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "readOnly": true,
+              "removed": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1952,
+        512
+      ],
+      "id": "bf6c97a8-b47b-4c80-a654-de9eb01d2d3d",
+      "name": "Update Campaign row",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "zx5yNIogI57SZRg6",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "https://docs.google.com/spreadsheets/d/1adijNDuViaP9Py6hQBKG3DbXJLV_3T638bYK2OMwXmc/edit?usp=drive_link",
+          "mode": "url"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "1839159048",
+          "mode": "id"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        144,
+        16
+      ],
+      "id": "2a51a5b6-aecd-4363-8ddd-ba6eb482f271",
+      "name": "Get Competitor rows",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "zx5yNIogI57SZRg6",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "https://docs.google.com/spreadsheets/d/1adijNDuViaP9Py6hQBKG3DbXJLV_3T638bYK2OMwXmc/edit?usp=drive_link",
+          "mode": "url"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "1839159048",
+          "mode": "id"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "competitor_id": "={{ $json.competitor_id }}",
+            "name": "={{ $json.name }}",
+            "promotion_details": "={{ $json.promotion_details }}",
+            "price_point": "={{ $json.price_point }}",
+            "our_price": "={{ $json.our_price }}",
+            "social_engagement": "={{ $json.social_engagement }}",
+            "date_seen": "={{ $json.date_seen }}",
+            "price_gap_pct": "={{ $json.price_gap_pct }}",
+            "competitor_threat": "={{ $json.competitor_threat }}"
+          },
+          "matchingColumns": [
+            "competitor_id"
+          ],
+          "schema": [
+            {
+              "id": "competitor_id",
+              "displayName": "competitor_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "name",
+              "displayName": "name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "promotion_details",
+              "displayName": "promotion_details",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "price_point",
+              "displayName": "price_point",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "our_price",
+              "displayName": "our_price",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "social_engagement",
+              "displayName": "social_engagement",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "date_seen",
+              "displayName": "date_seen",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "price_gap_pct",
+              "displayName": "price_gap_pct",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "competitor_threat",
+              "displayName": "competitor_threat",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "row_number",
+              "displayName": "row_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "readOnly": true,
+              "removed": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        608,
+        16
+      ],
+      "id": "27f6f0c6-6ea3-423d-b0da-59be1fff3b97",
+      "name": "Update Competitor row",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "zx5yNIogI57SZRg6",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "https://docs.google.com/spreadsheets/d/1adijNDuViaP9Py6hQBKG3DbXJLV_3T638bYK2OMwXmc/edit?usp=drive_link",
+          "mode": "url"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "916994962",
+          "mode": "id"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "realloc_id": "={{ $json.realloc_id }}",
+            "amount_moved": "={{ $json.amount_moved }}",
+            "reason": "={{ $json.reason }}",
+            "from_channel": "={{ $json.from_channel }}",
+            "to_channel": "={{ $json.to_channel }}",
+            "spend_id": "={{ $json.spend_id }}",
+            "expected_repeat_lift": "={{ $json.expected_repeat_lift }}"
+          },
+          "matchingColumns": [
+            "realloc_id"
+          ],
+          "schema": [
+            {
+              "id": "realloc_id",
+              "displayName": "realloc_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "spend_id",
+              "displayName": "spend_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "from_channel",
+              "displayName": "from_channel",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "to_channel",
+              "displayName": "to_channel",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "amount_moved",
+              "displayName": "amount_moved",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "expected_repeat_lift",
+              "displayName": "expected_repeat_lift",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "reason",
+              "displayName": "reason",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "row_number",
+              "displayName": "row_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "readOnly": true,
+              "removed": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1824,
+        128
+      ],
+      "id": "4faefd39-a3d3-4369-929a-922c0e2e2393",
+      "name": "Append or update Reallocation row",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "zx5yNIogI57SZRg6",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const campaigns = $input.all().map(item => item.json);\n\n// Group campaigns by month\nconst monthlyGroups = {};\n\nfor (const campaign of campaigns) {\n  const month = campaign.month;\n\n  if (!month) continue;\n\n  if (!monthlyGroups[month]) {\n    monthlyGroups[month] = [];\n  }\n\n  monthlyGroups[month].push(campaign);\n}\n\n// Stop if there is no monthly data\nconst months = Object.keys(monthlyGroups).sort();\n\nif (months.length === 0) {\n  return [];\n}\n\n// Select the latest month available in the dataset\nconst latestMonth = months[months.length - 1];\nconst rows = monthlyGroups[latestMonth];\n\n// Calculate total marketing spend for that month\nconst totalSpend = rows.reduce(\n  (sum, row) => sum + (Number(row.spend_amount) || 0),\n  0\n);\n\n// Use the available cash value for that month\nconst cashAvailable = Number(rows[0].cash_available) || 0;\n\n// Calculate budget utilisation\nconst budgetUtilisationPct = cashAvailable > 0\n  ? Number((totalSpend / cashAvailable * 100).toFixed(2))\n  : null;\n\n// Determine budget status\nlet budgetStatus;\n\nif (cashAvailable <= 0) {\n  budgetStatus = \"Critical\";\n} else if (totalSpend > cashAvailable) {\n  budgetStatus = \"Critical\";\n} else if (totalSpend >= cashAvailable * 0.8) {\n  budgetStatus = \"Warning\";\n} else {\n  budgetStatus = \"Healthy\";\n}\n\n// Return one result for the latest month\nreturn [\n  {\n    json: {\n      month: latestMonth,\n      totalSpend,\n      cashAvailable,\n      budgetUtilisationPct,\n      budgetStatus,\n      alertRequired: budgetStatus === \"Critical\"\n    }\n  }\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        336
+      ],
+      "id": "257648fe-295f-4d49-bf70-f4dd6da5101b",
+      "name": "Calculate Monthly Budget Status"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "a141aaa2-fa76-4e71-97c8-1a6e509fa4e1",
+              "leftValue": "={{ $json.budgetStatus }}",
+              "rightValue": "Critical",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1440,
+        336
+      ],
+      "id": "3e9032c4-ebc9-4ca3-ac20-1a2deb2f59fb",
+      "name": "Check Critical Budget"
+    },
+    {
+      "parameters": {
+        "sendTo": "bhaktianadkat19@gmail.com",
+        "subject": "BizGrow Alert - Critical Marketing Budget",
+        "emailType": "text",
+        "message": "=Hello,  BizGrow AI has identified a critical marketing budget issue.  Month: {{ $json.month }}  Total Marketing Spend: ₹{{ $json.totalSpend }}  Available Marketing Cash: ₹{{ $json.cashAvailable }}  Budget Utilisation: {{ $json.budgetUtilisationPct }}%  Budget Status: {{ $json.budgetStatus }}  Recommended Action: Review the marketing campaigns and consider reducing expenditure or reallocating budget before approving additional spending.  Please review the Marketing and Budget Intelligence report before making any changes.  This is an automated decision-support alert from BizGrow AI.  Regards, BizGrow AI - Finance Workflow",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1728,
+        320
+      ],
+      "id": "a7ac1108-a2d7-46fe-98cf-62aedcfd11b3",
+      "name": "Send a message",
+      "webhookId": "8403c74a-5365-4959-9b1e-de66e4654d5d",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "9gVe8TghbcBGpHCN",
+          "name": "Gmail account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "dc6bd997-dff8-4100-a51d-3f9ad15289ba",
+              "leftValue": "={{ $json.competitor_threat }}",
+              "rightValue": "High",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        832,
+        16
+      ],
+      "id": "38f51aa2-cd7b-44a3-9c75-1c24612a2544",
+      "name": "Check Competitor Threat"
+    },
+    {
+      "parameters": {
+        "sendTo": "bhaktianadkat19@gmail.com",
+        "subject": "BizGrow Alert - High Competitor Threat",
+        "emailType": "text",
+        "message": "={{\n`Hello,\n\nBizGrow AI has identified a potentially significant competitor threat that requires your review.\n\nCOMPETITOR THREAT ALERT\n\nCompetitor ID: ${$json.competitor_id}\nPrice Gap: ${$json.price_gap_pct}%\nThreat Level: ${$json.competitor_threat}\n\nRECOMMENDED ACTION:\nReview the competitor's pricing and promotional strategy. Compare product value and profit margins, and assess whether a targeted offer or product differentiation would be appropriate.\n\nIMPORTANT:\nThis is an automated decision-support alert. Please validate the competitor information before making pricing or marketing decisions.\n\nRegards,\nBizGrow AI – Marketing & Budget Intelligence`\n}}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1104,
+        0
+      ],
+      "id": "71747a01-bd0c-454c-b57c-067f5f310bf5",
+      "name": "Send a message1",
+      "webhookId": "2bd56103-8750-4f79-99bc-0e13ccbe03ca",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "9gVe8TghbcBGpHCN",
+          "name": "Gmail account 2"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When clicking ‘Execute workflow’": {
+      "main": [
+        [
+          {
+            "node": "Get Campaign rows",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Get Competitor rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Groq Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Basic LLM Chain",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Basic LLM Chain": {
+      "main": [
+        [
+          {
+            "node": "Update Campaign row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop Over Items": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Wait",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait": {
+      "main": [
+        [
+          {
+            "node": "Basic LLM Chain",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Calculate Competitor Metrics": {
+      "main": [
+        [
+          {
+            "node": "Update Competitor row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Campaigns for Reallocation": {
+      "main": [
+        [
+          {
+            "node": "Generate Reallocation Recommendations",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Reallocation Recommendations": {
+      "main": [
+        [
+          {
+            "node": "Append or update Reallocation row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Calculate Campaign Metrics": {
+      "main": [
+        [
+          {
+            "node": "Get Campaigns for Reallocation",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Calculate Monthly Budget Status",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Loop Over Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Campaign rows": {
+      "main": [
+        [
+          {
+            "node": "Calculate Campaign Metrics",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Campaign row": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Competitor rows": {
+      "main": [
+        [
+          {
+            "node": "Calculate Competitor Metrics",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Competitor row": {
+      "main": [
+        [
+          {
+            "node": "Check Competitor Threat",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Calculate Monthly Budget Status": {
+      "main": [
+        [
+          {
+            "node": "Check Critical Budget",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Critical Budget": {
+      "main": [
+        [
+          {
+            "node": "Send a message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Competitor Threat": {
+      "main": [
+        [
+          {
+            "node": "Send a message1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "cd02f623-d075-4ac9-a51d-8ab7d7f47709",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "63611f1710adf55e14ac2194d9af507aaa9e4fb71955973316599359947908c3"
+  },
+  "nodeGroups": [],
+  "id": "AThPpZ6NsbRbEEnx",
+  "tags": []
+}
