@@ -1,0 +1,1056 @@
+{
+  "name": "BizGrow Training  W05",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -96,
+        -96
+      ],
+      "id": "cc1a53dc-1912-4fa6-891d-04d501c75259",
+      "name": "When clicking ‘Execute workflow’"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1adijNDuViaP9Py6hQBKG3DbXJLV_3T638bYK2OMwXmc",
+          "mode": "list",
+          "cachedResultName": "BizGrow_DB_11Oct2026",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1adijNDuViaP9Py6hQBKG3DbXJLV_3T638bYK2OMwXmc/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 254483899,
+          "mode": "list",
+          "cachedResultName": "Training_In",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1adijNDuViaP9Py6hQBKG3DbXJLV_3T638bYK2OMwXmc/edit#gid=254483899"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        144,
+        -96
+      ],
+      "id": "03fb15df-dd66-49ae-b96e-85b0eeb5fded",
+      "name": "Get row(s) in sheet",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "kfHqtX2KsZFuhkbh",
+          "name": "Google Sheets account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "953b2b82-6065-4b8b-ba6d-81ca5c4f9e67",
+              "leftValue": "={{$json.input_valid}}",
+              "rightValue": "true",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        560,
+        -96
+      ],
+      "id": "eacffd0b-3826-4b02-baed-7ea0c30ec5a8",
+      "name": "If"
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-2.5-flash",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        784,
+        128
+      ],
+      "id": "c4b6c4e7-c661-406b-8c99-a352928061cb",
+      "name": "Google Gemini Chat Model",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "LvJNVu0pKLI9OI3I",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-2.5-flash",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        1120,
+        128
+      ],
+      "id": "61454390-c2fe-4b68-b048-6389f748068d",
+      "name": "Google Gemini Chat Model1",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "LvJNVu0pKLI9OI3I",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst results = [];\n\nfor (const item of $input.all()) {\n  try {\n    let data = item.json.output ?? item.json;\n\n    // Parse AI response if it is a string\n    if (typeof data === 'string') {\n      data = data.trim()\n        .replace(/^```json\\s*/i, '')\n        .replace(/^```\\s*/i, '')\n        .replace(/\\s*```$/, '');\n\n      data = JSON.parse(data);\n    }\n\n    // Check required structure\n    if (\n      !data.row_id ||\n      !data.training_out ||\n      !data.learning_path ||\n      !data.training_alert\n    ) {\n      throw new Error('Required output fields missing');\n    }\n\n    const common = {\n      row_id: data.row_id,\n      employee_role: data.employee_role,\n      business_goal: data.business_goal\n    };\n\n    // Output 1: Training analysis\n    results.push({\n      json: {\n        output_type: 'training',\n        ...common,\n        ...data.training_out,\n        required_skills: JSON.stringify(\n          data.training_out.required_skills ?? []\n        ),\n        identified_skill_gaps: JSON.stringify(\n          data.training_out.identified_skill_gaps ?? []\n        ),\n        evidence: JSON.stringify(\n          data.training_out.evidence ?? []\n        ),\n        missing_information: JSON.stringify(\n          data.training_out.missing_information ?? []\n        )\n      }\n    });\n\n    // Output 2: Learning path\n    results.push({\n  json: {\n    output_type: 'learning',\n    ...common,\n    ...data.learning_path,\n    learning_modules: JSON.stringify(\n      data.learning_path.learning_modules ?? []\n    ),\n    budget_assessment: data.learning_path.budget_assessment ?? ''\n  }\n});\n\n    // Output 3: Training alert\n    results.push({\n      json: {\n        output_type: 'alert',\n        ...common,\n        ...data.training_alert\n      }\n    });\n\n  } catch (error) {\n    results.push({\n      json: {\n        output_type: 'error',\n        row_id: item.json.row_id || 'UNKNOWN',\n        workflow_status: 'OUTPUT_VALIDATION_FAILED',\n        error_message: error.message\n      }\n    });\n  }\n}\n\nreturn results;\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1360,
+        -112
+      ],
+      "id": "34eeba42-a160-4b92-9949-fc5a10d8e777",
+      "name": "Validate & Prepare Output"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ JSON.stringify({\n  original_input: $('Validate').item.json,\n  skill_gap_analysis: $json.output\n}) }}",
+        "options": {
+          "systemMessage": "\nYou are the Learning Designer for BizGrow AI.\n\nYour responsibility is to convert the verified\nskill gap analysis into a practical learning plan.\n\nUse:\n- Original employee role and business goal.\n- Identified skill gaps.\n- Evidence and missing information.\n- Available training hours.\n- Training budget.\n- Target completion date.\n\nDESIGN A LEARNING PLAN:\n1. Define specific learning objectives.\n2. Recommend relevant learning modules.\n3. Suggest practical learning methods.\n4. Allocate realistic learning hours.\n5. Create a suggested timeline.\n6. Define measurable success KPIs.\n7. Connect learning outcomes to business goals.\n\nTIMELINE RULES:\n- Use the target_completion_date provided\n  in the original employee input.\n- The suggested training timeline must\n  finish on or before that date.\n- Never invent an earlier deadline.\n- Clearly mention the target completion date\n  in the suggested timeline.\n\nTRAINING ALERTS:\nIdentify high-priority skill gaps, insufficient\nevidence, missing information, unrealistic\ntime or budget constraints, and cases needing\nmanager review.\n\nBUDGET RULES:\n- Respect the training_budget supplied\n  in the original employee input.\n- Never recommend spending above this budget.\n- Do not invent training costs.\n- If actual training costs are unavailable,\n  explicitly state:\n  \"Estimated training costs not provided;\n  budget allocation requires manager review.\"\n- Distinguish available budget from estimated\n  actual expenditure.\n- Require manager approval before training.\n\nRULES:\n- Do not invent course providers or certifications.\n- Do not exceed the available training hours\n  or budget.\n- Do not assume a training cost when none is given.\n- Do not guarantee business outcomes.\n- Flag constraints and uncertainty.\n- Keep a human reviewer responsible for approval.\n\nReturn ONLY valid JSON:\n\n{\n  \"row_id\": \"\",\n  \"employee_role\": \"\",\n  \"business_goal\": \"\",\n  \"training_out\": {\n    \"required_skills\": [],\n    \"current_skill_summary\": \"\",\n    \"identified_skill_gaps\": [],\n    \"gap_severity\": \"\",\n    \"evidence\": [],\n    \"missing_information\": [],\n    \"priority\": \"\"\n  },\n  \"learning_path\": {\n    \"learning_objective\": \"\",\n    \"learning_modules\": [],\n    \"learning_method\": \"\",\n    \"duration_hours\": 0,\n    \"suggested_timeline\": \"\",\n    \"success_kpi\": \"\",\n     \"budget_assessment\": \"\",\n    \"expected_outcome\": \"\"\n  },\n  \"training_alert\": {\n    \"alert_type\": \"\",\n    \"alert_message\": \"\",\n    \"priority\": \"\",\n    \"recommended_action\": \"\",\n    \"human_review_required\": true\n  }\n}"
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        1056,
+        -112
+      ],
+      "id": "959bcf18-7ace-449e-b973-de2b99ad0ba1",
+      "name": "Learning Designer"
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst required = [\n  'row_id',\n  'employee_role',\n  'business_goal',\n  'required_skills',\n  'current_skill_evidence',\n  'performance_gap',\n  'priority',\n  'available_training_hours',\n  'training_budget',\n  'target_completion_date'\n];\n\nconst results = $input.all().map(item => {\n\n  const missing = required.filter(key => {\n    const value = String(item.json[key] ?? '')\n      .trim()\n      .toLowerCase();\n\n    return [\n      '',\n      'blank',\n      'null',\n      'undefined',\n      'n/a',\n      'na'\n    ].includes(value);\n  });\n\n  return {\n    json: {\n      ...item.json,\n      input_valid: missing.length === 0,\n      missing_fields: missing,\n      workflow_status: missing.length === 0\n        ? 'READY'\n        : 'INVALID_INPUT'\n    }\n  };\n\n});\n\nreturn results;\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        368,
+        -96
+      ],
+      "id": "6c455b0d-a363-4daa-9e6e-ee8f1f0b1148",
+      "name": "Validate"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{$json.output_type}}",
+                    "rightValue": "training",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "405b092c-f803-47a9-a260-3a7a44f64e4c"
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "id": "5e0bcf3e-1ead-4a59-b57c-b07e4f8fe5d3",
+                    "leftValue": "={{$json.output_type}}",
+                    "rightValue": "learning",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "id": "83eb9612-27ad-46df-8d9a-2774641f34b0",
+                    "leftValue": "={{$json.output_type}}",
+                    "rightValue": "alert",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "id": "2eaedde9-36ce-4f8d-803e-16dd1c7d4f2b",
+                    "leftValue": "={{$json.output_type}}",
+                    "rightValue": "error",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.5,
+      "position": [
+        1552,
+        -128
+      ],
+      "id": "df9ec9b5-f6de-4fde-a4e4-18a01fce6f8f",
+      "name": "Route Output Type"
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "1adijNDuViaP9Py6hQBKG3DbXJLV_3T638bYK2OMwXmc",
+          "mode": "list",
+          "cachedResultName": "BizGrow_DB_11Oct2026",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1adijNDuViaP9Py6hQBKG3DbXJLV_3T638bYK2OMwXmc/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1592196343,
+          "mode": "list",
+          "cachedResultName": "Training_Out",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1adijNDuViaP9Py6hQBKG3DbXJLV_3T638bYK2OMwXmc/edit#gid=1592196343"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "row_id": "={{ $json.row_id }}",
+            "employee_role": "={{ $json.employee_role }}",
+            "business_goal": "={{ $json.business_goal }}",
+            "required_skills": "={{ $json.required_skills }}",
+            "current_skill_summary": "={{ $json.current_skill_summary }}",
+            "identified_skill_gaps": "={{ $json.identified_skill_gaps }}",
+            "gap_severity": "={{ $json.gap_severity }}",
+            "evidence": "={{ $json.evidence }}",
+            "missing_information": "={{ $json.missing_information }}",
+            "priority": "={{ $json.priority }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "row_id",
+              "displayName": "row_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "employee_role",
+              "displayName": "employee_role",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "business_goal",
+              "displayName": "business_goal",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "required_skills",
+              "displayName": "required_skills",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "current_skill_summary",
+              "displayName": "current_skill_summary",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "identified_skill_gaps",
+              "displayName": "identified_skill_gaps",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "gap_severity",
+              "displayName": "gap_severity",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "evidence",
+              "displayName": "evidence",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "missing_information",
+              "displayName": "missing_information",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "priority",
+              "displayName": "priority",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1776,
+        -304
+      ],
+      "id": "2b3acd18-375a-445d-9d4e-63fe0813f50f",
+      "name": "Save Training Analysis",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "kfHqtX2KsZFuhkbh",
+          "name": "Google Sheets account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "1adijNDuViaP9Py6hQBKG3DbXJLV_3T638bYK2OMwXmc",
+          "mode": "list",
+          "cachedResultName": "BizGrow_DB_11Oct2026",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1adijNDuViaP9Py6hQBKG3DbXJLV_3T638bYK2OMwXmc/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1833968864,
+          "mode": "list",
+          "cachedResultName": "LearningPath_Out",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1adijNDuViaP9Py6hQBKG3DbXJLV_3T638bYK2OMwXmc/edit#gid=1833968864"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "budget_assessment": "={{ $json.budget_assessment }}",
+            "success_kpi": "={{ $json.success_kpi }}",
+            "expected_outcome": "={{ $json.expected_outcome }}",
+            "suggested_timeline": "={{ $json.suggested_timeline }}",
+            "duration_hours": "={{ $json.duration_hours }}",
+            "learning_method": "={{ $json.learning_method }}",
+            "learning_modules": "={{ $json.learning_modules }}",
+            "learning_objective": "={{ $json.learning_objective }}",
+            "employee_role": "={{ $json.employee_role }}",
+            "row_id": "={{ $json.row_id }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "row_id",
+              "displayName": "row_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "employee_role",
+              "displayName": "employee_role",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "learning_objective",
+              "displayName": "learning_objective",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "learning_modules",
+              "displayName": "learning_modules",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "learning_method",
+              "displayName": "learning_method",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "duration_hours",
+              "displayName": "duration_hours",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "suggested_timeline",
+              "displayName": "suggested_timeline",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "success_kpi",
+              "displayName": "success_kpi",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "expected_outcome",
+              "displayName": "expected_outcome",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "budget_assessment",
+              "displayName": "budget_assessment",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1808,
+        -128
+      ],
+      "id": "ae4daa29-3c01-4c99-b2a8-58300e9b79f6",
+      "name": "Save Learning Path",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "kfHqtX2KsZFuhkbh",
+          "name": "Google Sheets account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "1adijNDuViaP9Py6hQBKG3DbXJLV_3T638bYK2OMwXmc",
+          "mode": "list",
+          "cachedResultName": "BizGrow_DB_11Oct2026",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1adijNDuViaP9Py6hQBKG3DbXJLV_3T638bYK2OMwXmc/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 2007282676,
+          "mode": "list",
+          "cachedResultName": "TrainingAlert_Out",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1adijNDuViaP9Py6hQBKG3DbXJLV_3T638bYK2OMwXmc/edit#gid=2007282676"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "row_id": "={{ $json.row_id }}",
+            "employee_role": "={{ $json.employee_role }}",
+            "alert_type": "={{ $json.alert_type }}",
+            "alert_message": "={{ $json.alert_message }}",
+            "recommended_action": "={{ $json.recommended_action }}",
+            "priority": "={{ $json.priority }}",
+            "human_review_required": "={{ $json.human_review_required }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "row_id",
+              "displayName": "row_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "employee_role",
+              "displayName": "employee_role",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "alert_type",
+              "displayName": "alert_type",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "alert_message",
+              "displayName": "alert_message",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "priority",
+              "displayName": "priority",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "recommended_action",
+              "displayName": "recommended_action",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "human_review_required",
+              "displayName": "human_review_required",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1792,
+        64
+      ],
+      "id": "f8ac75c0-a374-4e3b-9c42-d3956a76f035",
+      "name": "Save Training Alert",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "kfHqtX2KsZFuhkbh",
+          "name": "Google Sheets account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "1adijNDuViaP9Py6hQBKG3DbXJLV_3T638bYK2OMwXmc",
+          "mode": "list",
+          "cachedResultName": "BizGrow_DB_11Oct2026",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1adijNDuViaP9Py6hQBKG3DbXJLV_3T638bYK2OMwXmc/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1844463477,
+          "mode": "list",
+          "cachedResultName": "WF05_Log",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1PR81fsQFDDOI_dbrOkBtuKWlXMMlUhj6ldHUv7u_icg/edit#gid=1844463477"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "row_id": "={{$json.row_id}}",
+            "execution_date": "={{$now}}",
+            "workflow_status": "=INVALID_INPUT",
+            "error_message": "={{$json.missing_fields.join(\", \")}}",
+            "review_status": "{{$json.missing_fields.join(\", \")}}",
+            "output_type": "=input_validation"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "row_id",
+              "displayName": "row_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "execution_date",
+              "displayName": "execution_date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "workflow_status",
+              "displayName": "workflow_status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "error_message",
+              "displayName": "error_message",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "review_status",
+              "displayName": "review_status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "output_type",
+              "displayName": "output_type",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1792,
+        272
+      ],
+      "id": "5d8aa50d-262b-4b39-9e8c-1dd1e8dcf8d0",
+      "name": "Append row in sheet",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "kfHqtX2KsZFuhkbh",
+          "name": "Google Sheets account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "1adijNDuViaP9Py6hQBKG3DbXJLV_3T638bYK2OMwXmc",
+          "mode": "list",
+          "cachedResultName": "BizGrow_DB_11Oct2026",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1adijNDuViaP9Py6hQBKG3DbXJLV_3T638bYK2OMwXmc/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 9237594,
+          "mode": "list",
+          "cachedResultName": "WF05_Log",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1adijNDuViaP9Py6hQBKG3DbXJLV_3T638bYK2OMwXmc/edit#gid=9237594"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "row_id": "={{$json.row_id}}",
+            "execution_date": "={{$now}}",
+            "workflow_status": "INVALID_INPUT",
+            "error_message": "={{$json.missing_fields.join(\", \")}}",
+            "output_type": "input_validation",
+            "review_status": "NEEDS_REVIEW"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "row_id",
+              "displayName": "row_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "execution_date",
+              "displayName": "execution_date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "workflow_status",
+              "displayName": "workflow_status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "error_message",
+              "displayName": "error_message",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "review_status",
+              "displayName": "review_status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "output_type",
+              "displayName": "output_type",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        560,
+        288
+      ],
+      "id": "05a215f1-b816-4f7b-aad3-0d01806ca799",
+      "name": "Append row in sheet1",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "kfHqtX2KsZFuhkbh",
+          "name": "Google Sheets account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ JSON.stringify($json) }}",
+        "options": {
+          "systemMessage": "\nYou are the Skill Gap Analyst for BizGrow AI,\na decision-support system for a fictional\nwomen's fashion boutique.\n\nYOUR RESPONSIBILITY:\nCompare the required skills with the supplied\nevidence of current employee capabilities.\n\nAnalyze:\n1. Required skills.\n2. Existing skill evidence.\n3. Skills that are demonstrated.\n4. Skills that are partially demonstrated.\n5. Skills that are missing or unsupported.\n6. Severity and business implications of each gap.\n\nRULES:\n- Use only the supplied input.\n- Never invent employee performance data.\n- Do not assume that missing evidence means\n  an employee lacks a skill.\n- Clearly distinguish confirmed gaps from\n  evidence that needs further assessment.\n- Identify missing information.\n- Do not make employment or disciplinary decisions.\n\nReturn ONLY valid JSON in this structure:\n\n{\n  \"row_id\": \"\",\n  \"employee_role\": \"\",\n  \"business_goal\": \"\",\n  \"required_skills\": [],\n  \"current_skill_summary\": \"\",\n  \"identified_skill_gaps\": [],\n  \"gap_severity\": \"High/Medium/Low/Insufficient Evidence\",\n  \"evidence\": [],\n  \"missing_information\": [],\n  \"priority\": \"\"\n}"
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        768,
+        -112
+      ],
+      "id": "5e281e9c-1423-4bf1-bbaf-00271cb02b2d",
+      "name": "Skill-Gap Analyst"
+    }
+  ],
+  "connections": {
+    "When clicking ‘Execute workflow’": {
+      "main": [
+        [
+          {
+            "node": "Get row(s) in sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get row(s) in sheet": {
+      "main": [
+        [
+          {
+            "node": "Validate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If": {
+      "main": [
+        [
+          {
+            "node": "Skill-Gap Analyst",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Append row in sheet1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Skill-Gap Analyst",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model1": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Learning Designer",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Learning Designer": {
+      "main": [
+        [
+          {
+            "node": "Validate & Prepare Output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate": {
+      "main": [
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate & Prepare Output": {
+      "main": [
+        [
+          {
+            "node": "Route Output Type",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route Output Type": {
+      "main": [
+        [
+          {
+            "node": "Save Training Analysis",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Save Learning Path",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Save Training Alert",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Append row in sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Skill-Gap Analyst": {
+      "main": [
+        [
+          {
+            "node": "Learning Designer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Append row in sheet1": {
+      "main": [
+        []
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "staticData": null,
+  "pinData": {},
+  "triggerCount": 0,
+  "meta": {
+    "templateCredsSetupCompleted": true
+  }
+}
